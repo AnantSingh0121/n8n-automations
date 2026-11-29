@@ -1,0 +1,288 @@
+{
+  "id": "0d2e5c7fd9c0551e",
+  "name": "Speed-to-Lead with SLA Escalation",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Speed-to-Lead\nWebsite lead -> instant reply to the lead -> rep gets an \"I'm on it\" button -> no click within the SLA = manager is alerted. Blocks bots and duplicates.\n**Setup:** POST your form to the webhook URL + ?token=YOUR_TOKEN. Fields: name, email, phone, message. n8n must be reachable from the internet.",
+        "width": 520,
+        "height": 340
+      },
+      "id": "9b31acb4-4f72-e230-53dc-1657f1f34b42",
+      "name": "Setup Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "speed-to-lead",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "319acc6f-c1b4-3ed0-78e8-8f5c74c7d90f",
+      "name": "Lead Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "d5f62048-8592-ce4b-8fa5-62ee2fde3291"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "fec72b9c-52b7-5d1d-38a5-3f081f4a7dcf",
+              "name": "token",
+              "value": "CHANGE_ME",
+              "type": "string"
+            },
+            {
+              "id": "029a14c6-96de-69e8-253b-cdc2c06cfb23",
+              "name": "repEmail",
+              "value": "rep@example.com",
+              "type": "string"
+            },
+            {
+              "id": "0a7f83c7-eaff-4a00-9e5e-1c01125d43a2",
+              "name": "managerEmail",
+              "value": "manager@example.com",
+              "type": "string"
+            },
+            {
+              "id": "a2cbc5a5-4152-0198-cf2c-34408ddfaa73",
+              "name": "slaMinutes",
+              "value": 10,
+              "type": "number"
+            },
+            {
+              "id": "02567d23-3941-4813-faec-513fe1deda9c",
+              "name": "bookingUrl",
+              "value": "https://cal.com/your-link",
+              "type": "string"
+            },
+            {
+              "id": "a5b6f122-5b20-f1e1-fbdf-182f47d6e175",
+              "name": "companyName",
+              "value": "Your Company",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "1b446184-358f-7f46-3bca-1d7ef64f115e",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Config').first().json;\nif (cfg.token === 'CHANGE_ME' || $json.query?.token !== cfg.token) return [];\nconst b = $json.body || {};\nif (b.website_url_hp) return [];\nconst email = String(b.email || '').trim().toLowerCase();\nif (!/^[^\\s@,;<>]+@[^\\s@,;<>]+\\.[^\\s@,;<>]{2,}$/.test(email)) return [];\nconst mem = $getWorkflowStaticData('global');\nmem.leads = mem.leads || {};\nfor (const [k, t] of Object.entries(mem.leads)) if (Date.now() - t > 86400000) delete mem.leads[k];\nif (mem.leads[email]) return [];\nmem.leads[email] = Date.now();\nconst clean = (v, n) => String(v || '').replace(/[\\r\\n]+/g, ' ').slice(0, n);\nreturn [{ json: { email, name: clean(b.name, 60), phone: clean(b.phone, 30), message: clean(b.message, 1500) } }];"
+      },
+      "id": "25e85f6e-6957-f60b-3710-78a38f0f6067",
+      "name": "Qualify Lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "=We got your message, {{ $json.name || 'there' }}",
+        "emailType": "text",
+        "message": "=Hi {{ $json.name || 'there' }},\n\nThanks for contacting {{ $('Config').first().json.companyName }}. Someone will be in touch shortly. You can also pick a time now:\n{{ $('Config').first().json.bookingUrl }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "0bdc2304-9559-a16c-0e17-2d4c11aa367d",
+      "name": "Instant Reply",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        60
+      ],
+      "webhookId": "870183d1-3799-04c1-aa8e-626cd0828bf7"
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "sendTo": "={{ $('Config').first().json.repEmail }}",
+        "subject": "=NEW LEAD: {{ $('Qualify Lead').item.json.name || $('Qualify Lead').item.json.email }}",
+        "message": "={{ $('Qualify Lead').item.json.name }} | {{ $('Qualify Lead').item.json.email }} | {{ $('Qualify Lead').item.json.phone }}\n\n{{ $('Qualify Lead').item.json.message }}\n\nClick below once you take it.",
+        "responseType": "approval",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "single",
+            "approveLabel": "I'm on it"
+          }
+        },
+        "options": {
+          "limitWaitTime": {
+            "values": {
+              "limitType": "afterTimeInterval",
+              "resumeAmount": "={{ $('Config').first().json.slaMinutes }}",
+              "resumeUnit": "minutes"
+            }
+          },
+          "appendAttribution": false
+        }
+      },
+      "id": "4b39d97e-665f-999c-3e42-cdb4aae79b8d",
+      "name": "Ask Rep To Claim",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        880,
+        0
+      ],
+      "webhookId": "ca3673e6-3381-898b-ba82-301044846b28"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c9c7ecea-c863-2c08-bf93-11cb7fd3046c",
+              "leftValue": "={{ $json.data?.approved === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "882264ad-fd59-d6f1-a7f1-c6619c540947",
+      "name": "Claimed In Time?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Config').first().json.managerEmail }}",
+        "subject": "=UNCLAIMED lead: {{ $('Qualify Lead').item.json.email }}",
+        "emailType": "text",
+        "message": "=No one claimed this lead within {{ $('Config').first().json.slaMinutes }} minutes.\n\n{{ $('Qualify Lead').item.json.name }} | {{ $('Qualify Lead').item.json.email }} | {{ $('Qualify Lead').item.json.phone }}\n{{ $('Qualify Lead').item.json.message }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "5918f3e9-63ef-6e70-a965-f107299ee05a",
+      "name": "Escalate To Manager",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1320,
+        200
+      ],
+      "webhookId": "b578b842-e276-da79-d67d-45f97d7d56a0"
+    }
+  ],
+  "connections": {
+    "Lead Webhook": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Qualify Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qualify Lead": {
+      "main": [
+        [
+          {
+            "node": "Instant Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Instant Reply": {
+      "main": [
+        [
+          {
+            "node": "Ask Rep To Claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Rep To Claim": {
+      "main": [
+        [
+          {
+            "node": "Claimed In Time?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claimed In Time?": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Escalate To Manager",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

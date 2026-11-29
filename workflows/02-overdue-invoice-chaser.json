@@ -1,0 +1,235 @@
+{
+  "id": "619f537203355f98",
+  "name": "Overdue Invoice Auto-Chaser (Stripe)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Overdue Invoice Auto-Chaser\nWeekdays 9:00: finds open Stripe invoices past due and sends a friendly -> firm -> final reminder. Paid invoices drop out automatically.\n**Setup:** Stripe + Gmail, edit **Config**, activate.\nSent-reminder memory is saved only when the workflow is ACTIVE (not in manual test runs).",
+        "width": 520,
+        "height": 340
+      },
+      "id": "78cb0ff1-60d9-f993-9344-f92f7fd334f5",
+      "name": "Setup Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "fca28c55-969e-d26d-6ffb-46d4bc4be281",
+      "name": "Weekdays 9am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "3a0207a2-d2b6-4994-8ef9-044ad5e07009",
+              "name": "senderName",
+              "value": "Your Business",
+              "type": "string"
+            },
+            {
+              "id": "056db522-fd7e-c2c6-0e5b-3be2ab2bda2f",
+              "name": "stageDays",
+              "value": "3,10,21",
+              "type": "string"
+            },
+            {
+              "id": "1ebdf976-1e7e-0222-06e1-8c992911b7a8",
+              "name": "minGapDays",
+              "value": 5,
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "6db931c8-6b73-5d22-4477-5e445ab98a81",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.stripe.com/v1/invoices",
+        "options": {
+          "pagination": {
+            "pagination": {
+              "paginationMode": "updateAParameterInEachRequest",
+              "parameters": {
+                "parameters": [
+                  {
+                    "type": "qs",
+                    "name": "starting_after",
+                    "value": "={{ $response.body.data.last().id }}"
+                  }
+                ]
+              },
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{ !$response.body.has_more }}"
+            }
+          }
+        },
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "stripeApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "status",
+              "value": "open"
+            },
+            {
+              "name": "limit",
+              "value": "100"
+            }
+          ]
+        }
+      },
+      "id": "7acaba0a-2d6f-d3d2-007f-f54731c6441b",
+      "name": "Get Open Invoices",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const ZERO = ['bif','clp','djf','gnf','jpy','kmf','krw','mga','pyg','rwf','ugx','vnd','vuv','xaf','xof','xpf'];\nconst money = (a, c) => (ZERO.includes(c) ? a : (a / 100).toFixed(2)) + ' ' + String(c).toUpperCase();\n\nconst cfg = $('Config').first().json;\nconst stages = String(cfg.stageDays).split(',').map(Number);\nconst mem = $getWorkflowStaticData('global');\nmem.sent = mem.sent || {};\nconst invoices = $input.all().flatMap(i => i.json.data || []);\nconst open = new Set(invoices.map(i => i.id));\nfor (const id of Object.keys(mem.sent)) if (!open.has(id)) delete mem.sent[id];\nconst out = [];\nfor (const inv of invoices) {\n  if (!inv.due_date || !inv.customer_email || !(inv.amount_remaining > 0)) continue;\n  const late = Math.floor((Date.now() / 1000 - inv.due_date) / 86400);\n  const prev = mem.sent[inv.id] || { stage: 0, at: 0 };\n  const stage = prev.stage + 1;\n  if (stage > stages.length || late < stages[stage - 1]) continue;\n  if (Date.now() - prev.at < cfg.minGapDays * 86400000) continue;\n  const amt = money(inv.amount_remaining, inv.currency);\n  const n = inv.number || inv.id;\n  const hello = `Hi ${inv.customer_name || 'there'},\\n\\n`;\n  const end = `\\n\\nPay securely here: ${inv.hosted_invoice_url}\\n\\nAlready paid? Please ignore this note.\\n\\n${cfg.senderName}`;\n  const tone = stage === 1\n    ? [`Quick reminder: invoice ${n}`, `Just a friendly reminder that invoice ${n} (${amt}) is now ${late} days past due.`]\n    : stage < stages.length\n    ? [`Invoice ${n} is ${late} days overdue`, `We have not yet received ${amt} for invoice ${n}. Could you pay it this week, or reply with a payment date?`]\n    : [`Final reminder: invoice ${n}`, `This is our final automated reminder for invoice ${n} (${amt}), ${late} days overdue. Please pay or reply within 7 days so we can resolve it together.`];\n  out.push({ json: { id: inv.id, stage, to: inv.customer_email, subject: tone[0], body: hello + tone[1] + end } });\n}\nreturn out;"
+      },
+      "id": "12977d82-d268-c8ce-b70f-e49ab18c42de",
+      "name": "Pick Due",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "1607934f-ce9c-10e0-8c0e-e8af2ad6944b",
+      "name": "Send Reminder",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        880,
+        0
+      ],
+      "webhookId": "6cca4cfe-1958-3665-fd18-9e590958006e",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $('Pick Due').item.json;\nconst mem = $getWorkflowStaticData('global');\nmem.sent[r.id] = { stage: r.stage, at: Date.now() };\nreturn { json: r };",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "e9cdd2b5-74f1-e6cf-3b5d-2c233f80dce1",
+      "name": "Remember Sent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        60
+      ]
+    }
+  ],
+  "connections": {
+    "Weekdays 9am": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Get Open Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Open Invoices": {
+      "main": [
+        [
+          {
+            "node": "Pick Due",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Due": {
+      "main": [
+        [
+          {
+            "node": "Send Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Reminder": {
+      "main": [
+        [
+          {
+            "node": "Remember Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

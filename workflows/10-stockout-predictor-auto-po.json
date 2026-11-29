@@ -1,0 +1,392 @@
+{
+  "id": "87b4b22827342dee",
+  "name": "Stockout Predictor + Auto Purchase Order",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Stockout Predictor + Purchase Orders\nStore sends each order to the webhook (Shopify or WooCommerce \"Order created\", URL + ?token=). Daily it computes days of stock left and emails a PO per supplier.\n**Setup:** Sheets tabs **Stock** and **Sales**, Gmail. Enter a stock count once; update count + date when a delivery arrives.\nautoSendToSupplier=false sends POs to YOU first.",
+        "width": 520,
+        "height": 340
+      },
+      "id": "9494ca4c-356b-33bf-6c4e-b605e23de0d5",
+      "name": "Setup Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "store-order",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "36c58673-de83-1289-1e0b-4dd791df0903",
+      "name": "Order Created",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -100
+      ],
+      "webhookId": "37217fea-7660-63dd-a73a-33f1ec569fa1"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      },
+      "id": "e9176fd4-97e8-db93-6403-8b7aa60d1cc8",
+      "name": "Daily 7am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b8ab5d0d-cd56-c4f6-d5c7-42d94f38d933",
+              "name": "sheetId",
+              "value": "PASTE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "dc0cf5e5-f099-67e2-2d7d-15364af5899a",
+              "name": "token",
+              "value": "CHANGE_ME",
+              "type": "string"
+            },
+            {
+              "id": "ac4fe0a2-2934-57b1-ffb1-95b917d99ff7",
+              "name": "ownerEmail",
+              "value": "you@example.com",
+              "type": "string"
+            },
+            {
+              "id": "5b6b30e2-e0d9-4cd0-256d-9d02f9c2582f",
+              "name": "companyName",
+              "value": "Your Store",
+              "type": "string"
+            },
+            {
+              "id": "ff956c9f-e696-b14e-b367-2f69581d5fa2",
+              "name": "autoSendToSupplier",
+              "value": false,
+              "type": "boolean"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "584c63eb-32d0-0a4f-4bb3-653df97c4e5d",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "748c9a6c-e8e9-ac47-90a5-1bdc3cc5554a",
+              "leftValue": "={{ $json.headers !== undefined }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "bb10aad5-3172-ba05-141e-ac21763bda01",
+      "name": "Is An Order?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Config').first().json;\nif (cfg.token === 'CHANGE_ME' || $json.query?.token !== cfg.token) return [];\nconst o = $json.body || {};\nreturn (o.line_items || []).filter(l => l.sku && l.quantity > 0).map(l => ({ json: {\n  order_id: String(o.id), date: String(o.created_at || o.date_created || $now.toISO()).slice(0, 10), sku: String(l.sku), qty: Number(l.quantity)\n} }));"
+      },
+      "id": "9b3571b7-cc28-47fd-8c6c-7704a72a1322",
+      "name": "Order Lines",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Sales"
+        },
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        }
+      },
+      "id": "736290b4-9fcc-8385-f8fc-bebcfdc71fc6",
+      "name": "Log Sales",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Stock"
+        },
+        "options": {}
+      },
+      "id": "70287f0c-57f6-8c6c-e52a-b289cc13fb1a",
+      "name": "Read Stock",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        660,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Sales"
+        },
+        "options": {}
+      },
+      "id": "461c7482-323f-481c-28f3-a091e0792cb9",
+      "name": "Read Sales",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        140
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const DAY = 86400000;\nconst toDate = v => {\n  if (v === undefined || v === null || v === '') return null;\n  const d = typeof v === 'number' ? new Date(Math.round((v - 25569) * DAY)) : new Date(String(v).trim().slice(0, 10) + 'T00:00:00Z');\n  return isNaN(d) ? null : d;\n};\nconst iso = d => d.toISOString().slice(0, 10);\nconst today = toDate($now.toFormat('yyyy-MM-dd'));\n\nconst cfg = $('Config').first().json;\nconst mem = $getWorkflowStaticData('global');\nmem.po = mem.po || {};\nconst seen = new Set();\nconst sales = $input.all().map(i => i.json).filter(s => {\n  const k = `${s.order_id}|${s.sku}|${s.qty}`;\n  if (!s.sku || seen.has(k)) return false;\n  return seen.add(k);\n}).map(s => ({ sku: String(s.sku), qty: Number(s.qty) || 0, date: toDate(s.date) })).filter(s => s.date);\nif (!sales.length) return [];\nconst first = Math.min(...sales.map(s => +s.date));\nconst span = Math.max(7, Math.min(28, Math.round((today - first) / DAY)));\nconst orders = {};\nfor (const { json: p } of $('Read Stock').all()) {\n  const counted = toDate(p.counted_on);\n  if (!p.sku || !counted || !p.supplier_email) continue;\n  const mine = sales.filter(s => s.sku === String(p.sku));\n  const left = Number(p.counted_qty) - mine.filter(s => s.date > counted).reduce((a, s) => a + s.qty, 0);\n  const perDay = mine.filter(s => s.date < today && today - s.date <= span * DAY).reduce((a, s) => a + s.qty, 0) / span;\n  if (perDay <= 0) continue;\n  const lead = Number(p.lead_time_days) || 7;\n  const cover = Math.max(0, left) / perDay;\n  if (cover > lead + (Number(p.safety_days) || 5)) continue;\n  const last = mem.po[p.sku];\n  if (last && today - toDate(last) < lead * DAY && counted < toDate(last)) continue;\n  const qty = Number(p.reorder_qty) || Math.max(1, Math.ceil(perDay * (lead + 30) - left));\n  (orders[p.supplier_email] = orders[p.supplier_email] || []).push({ sku: p.sku, name: p.name, qty, left, days: Math.floor(cover) });\n}\nconst auto = cfg.autoSendToSupplier === true || cfg.autoSendToSupplier === 'true';\nreturn Object.entries(orders).map(([supplier, lines]) => ({ json: {\n  skus: lines.map(l => l.sku), to: auto ? supplier : cfg.ownerEmail,\n  subject: `${auto ? '' : '[FORWARD TO ' + supplier + '] '}Purchase order from ${cfg.companyName} - ${iso(today)}`,\n  body: `Hello,\\n\\nPlease supply:\\n\\n${lines.map(l => `- ${l.qty} x ${l.name} (SKU ${l.sku})`).join('\\n')}\\n\\nPlease confirm availability and delivery date.\\n\\n${cfg.companyName}` + (auto ? '' : `\\n\\n(Internal: ${lines.map(l => `${l.sku}: ${l.left} left, about ${l.days} days`).join('; ')})`)\n} }));"
+      },
+      "id": "1a526689-73ae-972d-f8ed-08d33a4a320b",
+      "name": "Forecast",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "0f78a91c-4db4-0b3c-08db-b94870e651f6",
+      "name": "Send Purchase Order",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1320,
+        140
+      ],
+      "webhookId": "aeb2f068-0717-4c51-fc48-61c8416d8ad1",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $('Forecast').item.json;\nconst mem = $getWorkflowStaticData('global');\nfor (const sku of r.skus) mem.po[sku] = $now.toFormat('yyyy-MM-dd');\nreturn { json: r };",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "dde9e68c-1299-d437-232d-12bba7312b2b",
+      "name": "Remember PO",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        140
+      ]
+    }
+  ],
+  "connections": {
+    "Order Created": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Is An Order?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is An Order?": {
+      "main": [
+        [
+          {
+            "node": "Order Lines",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Stock",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Order Lines": {
+      "main": [
+        [
+          {
+            "node": "Log Sales",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily 7am": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Stock": {
+      "main": [
+        [
+          {
+            "node": "Read Sales",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Sales": {
+      "main": [
+        [
+          {
+            "node": "Forecast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Forecast": {
+      "main": [
+        [
+          {
+            "node": "Send Purchase Order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Purchase Order": {
+      "main": [
+        [
+          {
+            "node": "Remember PO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

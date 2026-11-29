@@ -1,0 +1,265 @@
+{
+  "id": "9f3940ff34f98934",
+  "name": "Chargeback Evidence Builder (Stripe)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Chargeback Evidence Builder\nStripe dispute opens -> evidence is collected, written and STAGED in Stripe -> you get an email with the deadline.\n**Setup:** Stripe + Gmail credentials, then edit **Config**.\nautoSubmit=false keeps the final Submit click with you (Stripe allows only ONE submission). Set true for hands-off.",
+        "width": 520,
+        "height": 340
+      },
+      "id": "a44a40b9-a9bb-4454-793d-880d0b5526a3",
+      "name": "Setup Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "events": [
+          "charge.dispute.created"
+        ]
+      },
+      "id": "e2aa5081-44fd-5c46-c4fd-3f6ae20cae8d",
+      "name": "Stripe Dispute",
+      "type": "n8n-nodes-base.stripeTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "d828cae4-d401-bd0f-3ce4-1b18db7b9095"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "dd50a26f-898d-b0e7-b740-514593391706",
+              "name": "ownerEmail",
+              "value": "you@example.com",
+              "type": "string"
+            },
+            {
+              "id": "e6a9a337-dc31-a190-cbd6-a23c1cfd8573",
+              "name": "productDescription",
+              "value": "Describe exactly what you sell",
+              "type": "string"
+            },
+            {
+              "id": "b3e09621-941e-9780-ece9-8cde6c31ac14",
+              "name": "refundPolicy",
+              "value": "Paste your refund policy and where the customer accepted it",
+              "type": "string"
+            },
+            {
+              "id": "dd654614-3183-d748-418f-521a966d8435",
+              "name": "autoSubmit",
+              "value": false,
+              "type": "boolean"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "d5973dcf-d055-babc-61cd-1860e07dc0d3",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.stripe.com/v1/disputes/{{ $json.data.object.id }}",
+        "options": {},
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "stripeApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "expand[]",
+              "value": "charge.customer"
+            }
+          ]
+        }
+      },
+      "id": "73ff78ef-4df8-59d3-a2c2-346851482385",
+      "name": "Get Dispute",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.stripe.com/v1/charges",
+        "options": {},
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "stripeApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "customer",
+              "value": "={{ $json.charge.customer?.id || 'cus_none' }}"
+            },
+            {
+              "name": "limit",
+              "value": "100"
+            }
+          ]
+        }
+      },
+      "id": "2a4dc922-55df-03fb-599e-7a688f35c5f7",
+      "name": "Customer History",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        60
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ZERO = ['bif','clp','djf','gnf','jpy','kmf','krw','mga','pyg','rwf','ugx','vnd','vuv','xaf','xof','xpf'];\nconst money = (a, c) => (ZERO.includes(c) ? a : (a / 100).toFixed(2)) + ' ' + String(c).toUpperCase();\n\nconst d = $('Get Dispute').first().json;\nconst cfg = $('Config').first().json;\nif (!['needs_response', 'warning_needs_response'].includes(d.status) || d.evidence_details?.past_due) return [];\nconst c = d.charge;\nconst cust = c.customer || {};\nconst good = ($json.data || []).filter(x => x.id !== c.id && x.paid && !x.disputed && !x.refunded);\nconst day = t => new Date(t * 1000).toISOString().slice(0, 10);\nconst addr = a => a ? [a.line1, a.line2, a.city, a.state, a.postal_code, a.country].filter(Boolean).join(', ') : '';\nconst card = c.payment_method_details?.card || {};\nconst timeline = [\n  `Charge ${c.id} of ${money(c.amount, c.currency)} on ${day(c.created)}.`,\n  cust.created ? `Customer account exists since ${day(cust.created)}.` : '',\n  good.length ? `${good.length} other payment(s) by this customer were not disputed or refunded: ${good.slice(0, 10).map(x => day(x.created)).join(', ')}.` : '',\n  card.checks ? `Card checks: CVC ${card.checks.cvc_check || 'n/a'}, postal code ${card.checks.address_postal_code_check || 'n/a'}.` : '',\n  card.three_d_secure?.result ? `3D Secure result: ${card.three_d_secure.result}.` : '',\n  c.receipt_url ? `Receipt: ${c.receipt_url}` : ''\n].filter(Boolean).join('\\n');\nconst fields = {\n  customer_name: c.billing_details?.name || cust.name,\n  customer_email_address: c.billing_details?.email || cust.email || c.receipt_email,\n  billing_address: addr(c.billing_details?.address),\n  shipping_address: addr(c.shipping?.address),\n  shipping_carrier: c.shipping?.carrier,\n  shipping_tracking_number: c.shipping?.tracking_number,\n  product_description: cfg.productDescription,\n  refund_policy_disclosure: cfg.refundPolicy,\n  uncategorized_text: timeline\n};\nconst pairs = Object.entries(fields).filter(([, v]) => v).map(([k, v]) => [`evidence[${k}]`, v]);\nconst submit = cfg.autoSubmit === true || cfg.autoSubmit === 'true';\npairs.push(['submit', String(submit)]);\nconst missing = ['customer_email_address', 'billing_address'].filter(k => !fields[k]);\nif (d.reason === 'product_not_received' && !fields.shipping_tracking_number) missing.push('proof of delivery');\nreturn [{ json: {\n  disputeId: d.id, reason: d.reason, amount: money(d.amount, d.currency), submit,\n  deadline: d.evidence_details?.due_by ? day(d.evidence_details.due_by) : 'see Stripe',\n  form: pairs.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&'),\n  timeline, missing: missing.join(', ') || 'none detected'\n} }];"
+      },
+      "id": "6531b0cc-0191-70a9-2fac-726839ef642a",
+      "name": "Build Evidence",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.stripe.com/v1/disputes/{{ $json.disputeId }}",
+        "options": {},
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "stripeApi",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/x-www-form-urlencoded",
+        "body": "={{ $json.form }}"
+      },
+      "id": "29063760-d42c-0e66-87db-aa46cde8c218",
+      "name": "Stage Evidence in Stripe",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        60
+      ],
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Config').first().json.ownerEmail }}",
+        "subject": "=Dispute {{ $('Build Evidence').first().json.amount }}: respond by {{ $('Build Evidence').first().json.deadline }}",
+        "emailType": "text",
+        "message": "=Reason: {{ $('Build Evidence').first().json.reason }}\nStatus: {{ $('Build Evidence').first().json.submit ? 'SUBMITTED to the bank' : 'Evidence STAGED. Review and click Submit.' }}\nMissing / worth adding: {{ $('Build Evidence').first().json.missing }}\n\n{{ $('Build Evidence').first().json.timeline }}\n\nhttps://dashboard.stripe.com/disputes/{{ $('Build Evidence').first().json.disputeId }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "5b270d98-12b1-a7a2-13f8-e8d7a4fa1a06",
+      "name": "Email Owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1320,
+        0
+      ],
+      "webhookId": "e7621d84-554e-9960-4257-ca0ea5036d79"
+    }
+  ],
+  "connections": {
+    "Stripe Dispute": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Get Dispute",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Dispute": {
+      "main": [
+        [
+          {
+            "node": "Customer History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Customer History": {
+      "main": [
+        [
+          {
+            "node": "Build Evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Evidence": {
+      "main": [
+        [
+          {
+            "node": "Stage Evidence in Stripe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stage Evidence in Stripe": {
+      "main": [
+        [
+          {
+            "node": "Email Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

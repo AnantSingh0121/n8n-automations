@@ -1,0 +1,290 @@
+{
+  "id": "a25e2e4cf8191b0a",
+  "name": "Failed Subscription Payment Rescue",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Failed Payment Rescue\nWhen a Stripe invoice payment fails, the customer gets an email that matches the REASON (expired card, funds, bank verification) with a secure pay link. Repeated failures alert you.\nFraud / lost / stolen codes are never revealed.\n**Setup:** Stripe + Gmail, edit **Config**. Turn off Stripe's own failed-payment emails to avoid doubles.",
+        "width": 520,
+        "height": 340
+      },
+      "id": "8fa4b925-82ac-0409-ad6d-da8d0122954a",
+      "name": "Setup Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "events": [
+          "invoice.payment_failed"
+        ]
+      },
+      "id": "1ca20182-0cde-b6d9-8849-7240a5de96c6",
+      "name": "Stripe Payment Failed",
+      "type": "n8n-nodes-base.stripeTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "9530ecf1-f265-7ade-b3c5-5da252505cd1"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "06fd558e-8261-2ace-655b-8f7fd9e10c0f",
+              "name": "senderName",
+              "value": "Your Business",
+              "type": "string"
+            },
+            {
+              "id": "9ba23d55-b7b0-4eb3-c5b4-ebb6dfba3750",
+              "name": "ownerEmail",
+              "value": "you@example.com",
+              "type": "string"
+            },
+            {
+              "id": "ce0429b4-982b-7f27-9d5d-cf7541ff4a23",
+              "name": "alertAfterAttempts",
+              "value": 3,
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "57e5c586-eff3-2461-2936-a21b08adea19",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.stripe.com/v1/charges",
+        "options": {},
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "stripeApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "customer",
+              "value": "={{ $json.data.object.customer }}"
+            },
+            {
+              "name": "limit",
+              "value": "10"
+            }
+          ]
+        }
+      },
+      "id": "2bf2a098-bb09-3cfa-f9f8-d34a8eca3c1c",
+      "name": "Recent Charges",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ZERO = ['bif','clp','djf','gnf','jpy','kmf','krw','mga','pyg','rwf','ugx','vnd','vuv','xaf','xof','xpf'];\nconst money = (a, c) => (ZERO.includes(c) ? a : (a / 100).toFixed(2)) + ' ' + String(c).toUpperCase();\n\nconst inv = $('Stripe Payment Failed').first().json.data.object;\nconst cfg = $('Config').first().json;\nif (!inv.customer_email || !inv.hosted_invoice_url) return [];\nconst mem = $getWorkflowStaticData('global');\nmem.seen = mem.seen || {};\nfor (const [k, t] of Object.entries(mem.seen)) if (Date.now() - t > 90 * 86400000) delete mem.seen[k];\nconst key = `${inv.id}:${inv.attempt_count}`;\nif (mem.seen[key]) return [];\nconst failed = ($json.data || []).find(c => c.status === 'failed') || {};\nconst code = failed.outcome?.reason || failed.failure_code;\nconst why = {\n  expired_card: 'the card on file has expired',\n  insufficient_funds: 'the bank could not complete it this time (you can use another card)',\n  authentication_required: 'your bank needs you to confirm the payment',\n  incorrect_cvc: 'the card security code did not match'\n}[code] || 'the card was declined';\nconst amt = money(inv.amount_due, inv.currency);\nreturn [{ json: {\n  key, to: inv.customer_email, attempts: inv.attempt_count, amount: amt,\n  subject: `Action needed: your ${amt} payment did not go through`,\n  body: `Hi ${inv.customer_name || 'there'},\\n\\nYour payment of ${amt} did not go through because ${why}.\\n\\nIt takes about a minute to fix here:\\n${inv.hosted_invoice_url}\\n\\nThank you,\\n${cfg.senderName}`\n} }];"
+      },
+      "id": "d34a3111-f4fd-1f54-faeb-58cae81ab8ad",
+      "name": "Write Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "21f30d84-745f-1c23-88c7-f31f55fdfaaa",
+      "name": "Email Customer",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        880,
+        0
+      ],
+      "webhookId": "c20304ff-c9f7-ff66-70b2-2d3ca1860e4a"
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $('Write Message').item.json;\nconst mem = $getWorkflowStaticData('global');\nmem.seen = mem.seen || {};\nmem.seen[r.key] = Date.now();\nreturn { json: r };",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "8ad925c1-8ca4-ef1d-eeac-ed773c13fb84",
+      "name": "Remember Sent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6ece8fcf-33e7-d329-3f63-fa100609ac54",
+              "leftValue": "={{ $json.attempts >= $('Config').first().json.alertAfterAttempts }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "6347a2e2-6083-e42e-d9f1-6f9e1fffa68c",
+      "name": "Repeated Failure?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Config').first().json.ownerEmail }}",
+        "subject": "=Churn risk: {{ $json.to }} ({{ $json.amount }})",
+        "emailType": "text",
+        "message": "={{ $json.to }} has failed {{ $json.attempts }} payment attempts. Worth a personal call.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "936b624b-7b1a-f74d-a07f-2100605bd28c",
+      "name": "Alert Owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1540,
+        60
+      ],
+      "webhookId": "7c544dd2-580d-142e-093f-448a3d1d2adc"
+    }
+  ],
+  "connections": {
+    "Stripe Payment Failed": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Recent Charges",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recent Charges": {
+      "main": [
+        [
+          {
+            "node": "Write Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Message": {
+      "main": [
+        [
+          {
+            "node": "Email Customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Customer": {
+      "main": [
+        [
+          {
+            "node": "Remember Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remember Sent": {
+      "main": [
+        [
+          {
+            "node": "Repeated Failure?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Repeated Failure?": {
+      "main": [
+        [
+          {
+            "node": "Alert Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

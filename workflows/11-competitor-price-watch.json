@@ -1,0 +1,320 @@
+{
+  "id": "2e7eb58815afb8bc",
+  "name": "Competitor Price Watch",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Competitor Price Watch\nEvery 6h: reads competitor product pages (schema.org price data), saves prices, emails ONE digest only when something moves or a page stops being readable.\n**Setup:** Sheets tab **Competitors**, Gmail, edit **Config**. Works on pages that publish price metadata; some sites block bots. Respect site terms.",
+        "width": 520,
+        "height": 340
+      },
+      "id": "bc90bac7-9e52-cf62-3cdb-8b9f97936db8",
+      "name": "Setup Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      },
+      "id": "ba74af17-483a-04ef-897e-3532173da326",
+      "name": "Every 6 Hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cf6e2044-a552-55a6-3e99-73cd33e0cc88",
+              "name": "sheetId",
+              "value": "PASTE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "116b3e90-2c2b-3b05-58a3-a65f369a43fb",
+              "name": "ownerEmail",
+              "value": "you@example.com",
+              "type": "string"
+            },
+            {
+              "id": "d5b12840-7ef2-9263-7cc7-bc02cb652529",
+              "name": "minChangePercent",
+              "value": 1,
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "7bc195fd-2a6a-b3e6-071c-4bb0bb5a75ce",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Competitors"
+        },
+        "options": {}
+      },
+      "id": "d2e69462-5719-d6a0-1d92-e85f7b9fb634",
+      "name": "Read Competitors",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 20000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 3000
+            }
+          }
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (compatible; PriceWatch/1.0)"
+            }
+          ]
+        }
+      },
+      "id": "edaf951a-4e0d-561c-9b09-2a3d8c5418c2",
+      "name": "Fetch Page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        60
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const row = $('Read Competitors').item.json;\nconst html = typeof $json.data === 'string' ? $json.data : '';\nconst cfg = $('Config').first().json;\nconst num = v => { const n = Number(String(v ?? '').replace(/,/g, '')); return n > 0 ? n : null; };\nlet price = null;\nconst walk = o => {\n  if (price !== null || !o || typeof o !== 'object') return;\n  if (o.offers) for (const f of [].concat(o.offers)) { price = price ?? num(f.price) ?? num(f.lowPrice) ?? num(f.priceSpecification?.price); }\n  Object.values(o).forEach(walk);\n};\nfor (const m of html.matchAll(/<script[^>]*application\\/ld\\+json[^>]*>([\\s\\S]*?)<\\/script>/gi)) {\n  try { walk(JSON.parse(m[1].trim())); } catch (e) {}\n}\nif (price === null) {\n  const m = html.match(/<meta[^>]+(?:product:price:amount|itemprop=[\"']price[\"'])[^>]+content=[\"']([\\d.,]+)[\"']/i);\n  if (m) price = num(m[1]);\n}\nconst old = num(row.last_price), mine = num(row.my_price);\nconst fails = price === null ? (Number(row.fail_count) || 0) + 1 : 0;\nlet alert = '';\nif (price === null) { if (fails === 3) alert = `${row.product}: price unreadable 3 times. Check ${row.url}`; }\nelse if (old !== null && Math.abs(price - old) / old * 100 >= cfg.minChangePercent)\n  alert = `${row.product}: ${old} -> ${price}${mine ? ` (yours ${mine}${price < mine ? ', they are CHEAPER' : ''})` : ''} ${row.url}`;\nelse if (old === null && mine && price < mine) alert = `${row.product}: competitor at ${price}, yours ${mine}. ${row.url}`;\nreturn { json: { alert, row: { id: row.id, last_price: price ?? row.last_price ?? '', last_checked: $now.toISO(), fail_count: fails } } };",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "9d702ce0-c674-59fa-54ae-a3e7094fbee4",
+      "name": "Read Price",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return { json: $json.row };",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "f64a76b9-4ac5-fe53-a234-45667dc486f5",
+      "name": "Sheet Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Competitors"
+        },
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": []
+        }
+      },
+      "id": "82d75e53-f2ee-6dd0-2cb8-091ce22aeffc",
+      "name": "Save Prices",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1320,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const lines = $input.all().map(i => i.json.alert).filter(Boolean);\nreturn lines.length ? [{ json: { count: lines.length, body: lines.join('\\n\\n') } }] : [];"
+      },
+      "id": "c2eac12f-517b-bfa0-2242-9a5710f9ff0a",
+      "name": "Build Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Config').first().json.ownerEmail }}",
+        "subject": "=Competitor price alert ({{ $json.count }})",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "15c983bb-171f-2880-8572-0a26085a43df",
+      "name": "Send Digest",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1320,
+        120
+      ],
+      "webhookId": "71be9848-ca2b-f622-b1a7-11c39fda3412"
+    }
+  ],
+  "connections": {
+    "Every 6 Hours": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Read Competitors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Competitors": {
+      "main": [
+        [
+          {
+            "node": "Fetch Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Page": {
+      "main": [
+        [
+          {
+            "node": "Read Price",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Price": {
+      "main": [
+        [
+          {
+            "node": "Sheet Row",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Build Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sheet Row": {
+      "main": [
+        [
+          {
+            "node": "Save Prices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Digest": {
+      "main": [
+        [
+          {
+            "node": "Send Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

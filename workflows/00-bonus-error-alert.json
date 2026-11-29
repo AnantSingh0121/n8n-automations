@@ -1,0 +1,105 @@
+{
+  "id": "46c9524ebd5ad5bd",
+  "name": "Automation Error Alert",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Error Alert (install with any workflow)\nActivate, then in each workflow: Settings -> Error Workflow -> pick this one. Failures email you instead of dying silently.",
+        "width": 520,
+        "height": 340
+      },
+      "id": "917ba356-2283-09fa-2bbb-419dbc4f1caf",
+      "name": "Setup Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -120
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "981983a7-4fc3-44e5-6319-542b900d0573",
+      "name": "On Any Error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9068f935-47ac-c8a8-db5c-da11b4e60e11",
+              "name": "ownerEmail",
+              "value": "you@example.com",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "59ff4263-e15a-fe54-3491-0d483e6dc850",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.ownerEmail }}",
+        "subject": "=Automation failed: {{ $json.workflow.name }}",
+        "emailType": "text",
+        "message": "=Step: {{ $json.execution?.lastNodeExecuted }}\nError: {{ $json.execution?.error?.message || $json.trigger?.error?.message }}\n{{ $json.execution?.url || \"\" }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "030c552b-71db-a999-3314-5e0e7738664a",
+      "name": "Email Me",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        440,
+        0
+      ],
+      "webhookId": "5a972f87-b429-b7e0-4b81-d3c84c57cdb1"
+    }
+  ],
+  "connections": {
+    "On Any Error": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Email Me",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

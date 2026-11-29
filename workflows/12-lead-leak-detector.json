@@ -1,0 +1,312 @@
+{
+  "id": "59abec9be7974912",
+  "name": "Lead Leak Detector (Contact Form Heartbeat)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Lead Leak Detector\nDaily: submits a marked test lead to each client's form, waits, checks the inbox. Alerts if it failed, never arrived, or went to SPAM.\n**Setup:** client form must notify (or forward to) the Gmail connected here. Sheets tab **Forms**.\nWorks with forms that accept a direct POST (no CAPTCHA). Get the owner's permission first.",
+        "width": 520,
+        "height": 340
+      },
+      "id": "98afbc8a-9c91-fbab-224c-475a6f1580e6",
+      "name": "Setup Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 6
+            }
+          ]
+        }
+      },
+      "id": "73119aca-03a4-15c4-a48f-2645fdf65e60",
+      "name": "Daily 6am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ba4f0857-8f2a-5ce8-bf7a-bf2d05291f4a",
+              "name": "sheetId",
+              "value": "PASTE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "c96f25c9-da8a-3841-3d60-29a96cd96aeb",
+              "name": "alertEmail",
+              "value": "you@example.com",
+              "type": "string"
+            },
+            {
+              "id": "ca7c7a27-aaeb-2003-12d9-9f6b3d84359e",
+              "name": "testEmail",
+              "value": "leadtest@youragency.com",
+              "type": "string"
+            },
+            {
+              "id": "58852fdb-ffe9-3b2a-4ef9-1d5bb8852007",
+              "name": "waitMinutes",
+              "value": 5,
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "d88cad38-f327-6ee9-ece0-5eec5658d169",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Forms"
+        },
+        "options": {}
+      },
+      "id": "a8a2113f-cb20-a29e-5ab1-6c73b84ce262",
+      "name": "Read Forms",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Config').first().json;\nreturn $input.all().map((item, i) => {\n  const f = item.json;\n  const marker = `LEADCHECK${Date.now().toString(36)}${i}${Math.random().toString(36).slice(2, 6)}`;\n  let extra = {};\n  try { extra = JSON.parse(f.extra_fields || '{}'); } catch (e) {}\n  const data = { ...extra, [f.name_field || 'name']: 'Automated Form Test', [f.email_field || 'email']: cfg.testEmail, [f.message_field || 'message']: `Automated delivery test ${marker}. No reply needed.` };\n  return { json: { client: f.client, url: f.form_url, marker, form: Object.entries(data).map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&') }, pairedItem: { item: i } };\n});"
+      },
+      "id": "247e08c3-aca1-ce5e-cc51-7e8be8b7ab7c",
+      "name": "Build Test Leads",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          }
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/x-www-form-urlencoded",
+        "body": "={{ $json.form }}"
+      },
+      "id": "11608f67-1b0f-30d1-b381-7ab220260109",
+      "name": "Submit Form",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "amount": "={{ $('Config').first().json.waitMinutes }}",
+        "unit": "minutes"
+      },
+      "id": "ede699de-6cb7-8ad7-1b65-d1366de028ea",
+      "name": "Wait For Delivery",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        60
+      ],
+      "webhookId": "13de3889-802b-27e5-9f50-57204d447c4f"
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "returnAll": true,
+        "simple": false,
+        "filters": {
+          "q": "in:anywhere LEADCHECK newer_than:1d"
+        },
+        "options": {}
+      },
+      "id": "5734dbe6-fa83-c713-5837-e80f132a830d",
+      "name": "Search Inbox",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1320,
+        0
+      ],
+      "webhookId": "be362a08-5aca-b4f6-c6bc-e17dc3aec5e1",
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const leads = $('Build Test Leads').all();\nconst sends = $('Submit Form').all();\nconst mails = $input.all().map(i => i.json);\nconst problems = [];\nleads.forEach(({ json: l }, i) => {\n  const hit = mails.find(m => [m.subject, m.text, m.html, m.textAsHtml].join(' ').includes(l.marker));\n  const s = sends[i]?.json || {};\n  const code = s.statusCode ?? 'no response';\n  if (!hit) problems.push(`${l.client}: test lead NEVER ARRIVED (form answered ${code}). ${l.url}`);\n  else if ((hit.labelIds || []).includes('SPAM')) problems.push(`${l.client}: lead notification is landing in SPAM.`);\n});\nreturn problems.length ? [{ json: { count: problems.length, body: problems.join('\\n\\n') } }] : [];"
+      },
+      "id": "8f68fdb1-92d1-e161-2e24-bfffc265acd0",
+      "name": "Verify Delivery",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Config').first().json.alertEmail }}",
+        "subject": "=LEADS AT RISK: {{ $json.count }} form(s) failing",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "4c3ca85e-dbfe-e268-9bce-a119c2c2b5e5",
+      "name": "Raise Alarm",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1760,
+        0
+      ],
+      "webhookId": "428ebaf0-dcf7-c3ea-f409-6d584c9b79b4"
+    }
+  ],
+  "connections": {
+    "Daily 6am": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Read Forms",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Forms": {
+      "main": [
+        [
+          {
+            "node": "Build Test Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Test Leads": {
+      "main": [
+        [
+          {
+            "node": "Submit Form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Submit Form": {
+      "main": [
+        [
+          {
+            "node": "Wait For Delivery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait For Delivery": {
+      "main": [
+        [
+          {
+            "node": "Search Inbox",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Inbox": {
+      "main": [
+        [
+          {
+            "node": "Verify Delivery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Delivery": {
+      "main": [
+        [
+          {
+            "node": "Raise Alarm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

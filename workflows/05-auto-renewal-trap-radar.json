@@ -1,0 +1,215 @@
+{
+  "id": "c4a3b2cec0a88f64",
+  "name": "Auto-Renewal Trap Radar",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Auto-Renewal Trap Radar\nDaily: warns before the CANCEL-BY date (renewal minus notice period) of every contract, with a ready cancellation letter. Auto-renewed contracts roll to the next term on their own.\n**Setup:** Sheets tab **Contracts**, Gmail, edit **Config**.",
+        "width": 520,
+        "height": 340
+      },
+      "id": "4d6f3af3-f7ec-4b31-7dae-d24a2484a4b0",
+      "name": "Setup Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "800c1d96-d23f-3099-dfc2-309c6dc944f8",
+      "name": "Daily 8am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f2722cdf-03b6-9827-8c97-749cb3dac82a",
+              "name": "sheetId",
+              "value": "PASTE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "37270964-d6cb-617d-1379-0249ee189eed",
+              "name": "ownerEmail",
+              "value": "you@example.com",
+              "type": "string"
+            },
+            {
+              "id": "b646c2e6-903f-34db-a041-efb5af378472",
+              "name": "alertDays",
+              "value": "60,30,14,7,1",
+              "type": "string"
+            },
+            {
+              "id": "5859ff54-184c-bc43-90cc-9e04e8fba9e5",
+              "name": "companyName",
+              "value": "Your Company",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "912cc0ff-e50e-0fa8-6b60-f31b83da00db",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Contracts"
+        },
+        "options": {}
+      },
+      "id": "2fe18484-d3dd-9921-e48f-b81fea536d85",
+      "name": "Read Contracts",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const DAY = 86400000;\nconst toDate = v => {\n  if (v === undefined || v === null || v === '') return null;\n  const d = typeof v === 'number' ? new Date(Math.round((v - 25569) * DAY)) : new Date(String(v).trim().slice(0, 10) + 'T00:00:00Z');\n  return isNaN(d) ? null : d;\n};\nconst iso = d => d.toISOString().slice(0, 10);\nconst today = toDate($now.toFormat('yyyy-MM-dd'));\n\nconst cfg = $('Config').first().json;\nconst marks = String(cfg.alertDays).split(',').map(Number).sort((a, b) => a - b);\nconst mem = $getWorkflowStaticData('global');\nmem.sent = mem.sent || {};\nconst addMonths = (d, m) => {\n  const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + m, 1));\n  const last = new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 1, 0)).getUTCDate();\n  x.setUTCDate(Math.min(d.getUTCDate(), last));\n  return x;\n};\nconst out = [];\nfor (const { json: r } of $input.all()) {\n  if (!r.vendor || String(r.status).toLowerCase() === 'cancelled') continue;\n  const first = toDate(r.renewal_date);\n  if (!first) continue;\n  let renewal = first;\n  const term = Number(r.term_months) || 12;\n  if (String(r.auto_renew).toLowerCase() === 'yes') for (let n = 1; renewal < today; n++) renewal = addMonths(first, term * n);\n  const cancelBy = new Date(renewal - (Number(r.notice_days) || 0) * DAY);\n  const left = Math.round((cancelBy - today) / DAY);\n  const mark = marks.find(m => left <= m);\n  if (left < 0 || mark === undefined) continue;\n  const key = `${r.vendor}|${iso(renewal)}|${mark}`;\n  if (mem.sent[key]) continue;\n  out.push({ json: {\n    key, to: r.owner_email || cfg.ownerEmail,\n    subject: `${left} day(s) left to cancel ${r.vendor} (${r.annual_cost || 'cost n/a'} per year)`,\n    body: `${r.vendor} renews on ${iso(renewal)}.\\nLast day to give notice: ${iso(cancelBy)}.\\n\\nIf you want to cancel, send this to the vendor:\\n\\n---\\nSubject: Notice of non-renewal\\n\\nHello,\\nPlease accept this as written notice that ${cfg.companyName} will not renew our agreement ending ${iso(renewal)}. Please confirm receipt in writing and stop any automatic billing.\\nThank you\\n---\\n\\nKeeping it? Nothing to do.`\n  } });\n}\nreturn out;"
+      },
+      "id": "8a6a5708-abdf-3009-2284-dcd60ce14e88",
+      "name": "Find Deadlines",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "2bacb2bc-ba8c-389e-b5ec-fc0fa3ad74f2",
+      "name": "Send Warning",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        880,
+        0
+      ],
+      "webhookId": "bf1c7ec1-d310-d3dd-a556-cd36dabd39de",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $('Find Deadlines').item.json;\nconst mem = $getWorkflowStaticData('global');\nmem.sent[r.key] = Date.now();\nreturn { json: r };",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "d3bf5251-72a5-212b-250d-3cacd79ee067",
+      "name": "Remember Sent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        60
+      ]
+    }
+  ],
+  "connections": {
+    "Daily 8am": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Read Contracts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Contracts": {
+      "main": [
+        [
+          {
+            "node": "Find Deadlines",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Deadlines": {
+      "main": [
+        [
+          {
+            "node": "Send Warning",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Warning": {
+      "main": [
+        [
+          {
+            "node": "Remember Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

@@ -1,0 +1,325 @@
+{
+  "id": "8e4df773fd843736",
+  "name": "Churn Early-Warning Radar (SaaS)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Churn Early Warning\nYour app POSTs weekly usage to the webhook (?token=). Mondays each account owner gets the accounts whose usage dropped, ordered by revenue at risk.\nBody: {\"account\",\"week_start\",\"active_users\",\"mrr\",\"renewal_date\",\"owner_email\"}\n**Setup:** Sheets tab **Usage**, Gmail. Needs 5+ weeks of history per account.",
+        "width": 520,
+        "height": 340
+      },
+      "id": "5b450d96-2bff-82de-614e-778ddca60e28",
+      "name": "Setup Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "weekly-usage",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "3b70cba8-9aab-5622-95f2-20b67e49114a",
+      "name": "Usage Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -100
+      ],
+      "webhookId": "c0d70d81-17e6-66ba-a89d-7eb28e8dfbdc"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * 1"
+            }
+          ]
+        }
+      },
+      "id": "804806d1-4d68-68b7-e1ce-586aae53077e",
+      "name": "Mondays 7am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "53261c51-e86c-8924-9a7f-961f86a97969",
+              "name": "sheetId",
+              "value": "PASTE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "62a544de-5fc8-c404-370e-0e013bed87bf",
+              "name": "token",
+              "value": "CHANGE_ME",
+              "type": "string"
+            },
+            {
+              "id": "b896b77c-18e2-2148-6f0c-18bb7ef5f557",
+              "name": "fallbackEmail",
+              "value": "cs@example.com",
+              "type": "string"
+            },
+            {
+              "id": "f707561e-696e-fdbd-58e7-75c71630961c",
+              "name": "dropPercent",
+              "value": 40,
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "243e3ae6-17d9-db2f-47a4-54f1b456df2e",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c73e1838-5810-70fb-b48d-9559b7815c24",
+              "leftValue": "={{ $json.headers !== undefined }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "20e7a2dd-bf57-c081-7259-832e9333a15a",
+      "name": "Is Usage Data?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Config').first().json;\nif (cfg.token === 'CHANGE_ME' || $json.query?.token !== cfg.token) return [];\nconst b = $json.body || {};\nif (!b.account || !b.week_start || !Number.isFinite(Number(b.active_users))) return [];\nreturn [{ json: { account: String(b.account), week_start: String(b.week_start).slice(0, 10), active_users: Number(b.active_users), mrr: Number(b.mrr) || 0, renewal_date: b.renewal_date || '', owner_email: b.owner_email || '' } }];"
+      },
+      "id": "231554a9-cb97-b35d-694c-fa9dbb19e0c2",
+      "name": "Usage Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Usage"
+        },
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        }
+      },
+      "id": "61247645-4a75-6cf9-98a2-0ae430fa4f09",
+      "name": "Save Usage",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Usage"
+        },
+        "options": {}
+      },
+      "id": "5114d5a7-3313-1722-dab6-c4b82036bc44",
+      "name": "Read Usage",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        660,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const DAY = 86400000;\nconst toDate = v => {\n  if (v === undefined || v === null || v === '') return null;\n  const d = typeof v === 'number' ? new Date(Math.round((v - 25569) * DAY)) : new Date(String(v).trim().slice(0, 10) + 'T00:00:00Z');\n  return isNaN(d) ? null : d;\n};\nconst iso = d => d.toISOString().slice(0, 10);\nconst today = toDate($now.toFormat('yyyy-MM-dd'));\n\nconst cfg = $('Config').first().json;\nconst acc = {};\nfor (const { json: r } of $input.all()) {\n  const w = toDate(r.week_start);\n  if (!r.account || !w || today - w < 7 * DAY) continue;\n  (acc[r.account] = acc[r.account] || {})[iso(w)] = r;\n}\nconst byOwner = {};\nfor (const [name, weeks] of Object.entries(acc)) {\n  const list = Object.keys(weeks).sort().map(k => weeks[k]);\n  if (list.length < 5) continue;\n  const now = list[list.length - 1];\n  if (today - toDate(now.week_start) > 21 * DAY) continue;\n  const base = list.slice(-5, -1).reduce((a, r) => a + Number(r.active_users), 0) / 4;\n  if (base <= 0) continue;\n  const drop = Math.round((1 - Number(now.active_users) / base) * 100);\n  if (drop < cfg.dropPercent) continue;\n  const renew = toDate(now.renewal_date);\n  const soon = renew && renew >= today && renew - today <= 60 * DAY;\n  const mrr = Number(now.mrr) || 0;\n  (byOwner[now.owner_email || cfg.fallbackEmail] ||= []).push({ score: mrr * drop * (soon ? 2 : 1),\n    line: `${name}: usage down ${drop}% (${Math.round(base)} to ${now.active_users}), MRR ${mrr}${soon ? `, RENEWS ${iso(renew)}` : ''}` });\n}\nreturn Object.entries(byOwner).map(([to, list]) => ({ json: { to, count: list.length,\n  body: `Contact these first:\\n\\n${list.sort((a, b) => b.score - a.score).map((x, i) => `${i + 1}. ${x.line}`).join('\\n')}` } }));"
+      },
+      "id": "7e887615-172f-94ed-1346-a6229e3f546d",
+      "name": "Score Accounts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.to }}",
+        "subject": "=Churn risk: {{ $json.count }} account(s) need you this week",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "57787e7b-1d34-bd3f-e7de-e44fac6dd968",
+      "name": "Send Risk List",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1100,
+        140
+      ],
+      "webhookId": "b53ba19c-2c63-651f-c89f-c46b6b87f324"
+    }
+  ],
+  "connections": {
+    "Usage Webhook": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Is Usage Data?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Usage Data?": {
+      "main": [
+        [
+          {
+            "node": "Usage Row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Usage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Usage Row": {
+      "main": [
+        [
+          {
+            "node": "Save Usage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mondays 7am": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Usage": {
+      "main": [
+        [
+          {
+            "node": "Score Accounts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score Accounts": {
+      "main": [
+        [
+          {
+            "node": "Send Risk List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

@@ -1,0 +1,405 @@
+{
+  "id": "8d0e4edbed6d264d",
+  "name": "Unbilled Hours -> Draft Invoices",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Unbilled Hours to Draft Invoices\nMondays: finds billable time never invoiced, builds one Stripe DRAFT invoice per client, writes the invoice ID back so nothing is billed twice.\n**Setup:** Sheets tabs **TimeLog** and **Clients**, Stripe, Gmail. Feed TimeLog from your time tracker.\nDrafts are never sent automatically.",
+        "width": 520,
+        "height": 340
+      },
+      "id": "b228d761-4436-3fca-0264-a0e51123c319",
+      "name": "Setup Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * 1"
+            }
+          ]
+        }
+      },
+      "id": "efe03509-294d-28ec-2d1d-ee1628308ee2",
+      "name": "Mondays 8am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a8ccc50a-3748-8d1e-b843-19d7cdc9498b",
+              "name": "sheetId",
+              "value": "PASTE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "d7b99914-5f05-7d57-d024-bc3fded35962",
+              "name": "ownerEmail",
+              "value": "you@example.com",
+              "type": "string"
+            },
+            {
+              "id": "f277a0b6-18ee-3942-6e67-612b18b384d5",
+              "name": "minAgeDays",
+              "value": 7,
+              "type": "number"
+            },
+            {
+              "id": "7046bdc3-2c73-6691-0137-a84c939c8907",
+              "name": "dueDays",
+              "value": 14,
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "9a62d0a4-bfe8-b5df-87c7-68928854a119",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Clients"
+        },
+        "options": {}
+      },
+      "id": "6ad46202-d0a2-c544-728f-b9356461e6f1",
+      "name": "Read Clients",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "TimeLog"
+        },
+        "options": {}
+      },
+      "id": "c2f3ba14-5efd-c494-ac8f-5f2c52acacc4",
+      "name": "Read TimeLog",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        660,
+        60
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const DAY = 86400000;\nconst toDate = v => {\n  if (v === undefined || v === null || v === '') return null;\n  const d = typeof v === 'number' ? new Date(Math.round((v - 25569) * DAY)) : new Date(String(v).trim().slice(0, 10) + 'T00:00:00Z');\n  return isNaN(d) ? null : d;\n};\nconst iso = d => d.toISOString().slice(0, 10);\nconst today = toDate($now.toFormat('yyyy-MM-dd'));\n\nconst ZERO = ['bif','clp','djf','gnf','jpy','kmf','krw','mga','pyg','rwf','ugx','vnd','vuv','xaf','xof','xpf'];\nconst money = (a, c) => (ZERO.includes(c) ? a : (a / 100).toFixed(2)) + ' ' + String(c).toUpperCase();\n\nconst cfg = $('Config').first().json;\nconst clients = $('Read Clients').all().map(i => i.json);\nconst groups = {};\nfor (const { json: e } of $input.all()) {\n  const d = toDate(e.date);\n  if (!e.entry_id || !d || e.invoice_id || String(e.billable).toLowerCase() !== 'yes' || !(Number(e.hours) > 0)) continue;\n  if ((today - d) / DAY < cfg.minAgeDays) continue;\n  (groups[e.client] = groups[e.client] || []).push({ id: String(e.entry_id), hours: Number(e.hours), date: iso(d) });\n}\nconst hash = s => { let h = 2166136261; for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0).toString(16); };\nreturn Object.entries(groups).map(([name, list]) => {\n  const c = clients.find(x => x.client === name);\n  if (!c?.stripe_customer_id || !(Number(c.hourly_rate) > 0)) return null;\n  const currency = String(c.currency || 'usd').toLowerCase();\n  const hours = list.reduce((a, x) => a + x.hours, 0);\n  const amount = Math.round(hours * Number(c.hourly_rate) * (ZERO.includes(currency) ? 1 : 100));\n  const dates = list.map(x => x.date).sort();\n  const key = hash(name + list.map(x => x.id).sort().join(','));\n  return { json: { client: name, customer: c.stripe_customer_id, currency, amount, key, ids: list.map(x => x.id), total: money(amount, currency),\n    description: `${hours.toFixed(2)} hours, ${dates[0]} to ${dates[dates.length - 1]}`,\n    invoiceForm: `customer=${encodeURIComponent(c.stripe_customer_id)}&currency=${currency}&auto_advance=false&collection_method=send_invoice&days_until_due=${cfg.dueDays}&pending_invoice_items_behavior=exclude` } };\n}).filter(Boolean);"
+      },
+      "id": "f447bf5a-0c9c-1561-eba5-10f387620d87",
+      "name": "Group Unbilled",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.stripe.com/v1/invoices",
+        "options": {},
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "stripeApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "=inv-{{ $json.key }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/x-www-form-urlencoded",
+        "body": "={{ $json.invoiceForm }}"
+      },
+      "id": "0196f905-dbcb-5eb9-b33b-cabf7cf0de62",
+      "name": "Create Draft Invoice",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        60
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.stripe.com/v1/invoiceitems",
+        "options": {},
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "stripeApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Idempotency-Key",
+              "value": "=item-{{ $('Group Unbilled').item.json.key }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/x-www-form-urlencoded",
+        "body": "=customer={{ encodeURIComponent($('Group Unbilled').item.json.customer) }}&invoice={{ $json.id }}&amount={{ $('Group Unbilled').item.json.amount }}&currency={{ $('Group Unbilled').item.json.currency }}&description={{ encodeURIComponent($('Group Unbilled').item.json.description) }}"
+      },
+      "id": "6d940627-e7e4-baa2-732c-5226b1a19fd0",
+      "name": "Add Line Item",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const out = [];\n$input.all().forEach((item, i) => {\n  const g = $('Group Unbilled').itemMatching(i).json;\n  for (const id of g.ids) out.push({ json: { entry_id: id, invoice_id: item.json.invoice }, pairedItem: { item: i } });\n});\nreturn out;"
+      },
+      "id": "bcc591c9-a3ea-aa54-8f75-7954f2d321c4",
+      "name": "Rows To Mark",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "TimeLog"
+        },
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "entry_id"
+          ],
+          "schema": []
+        }
+      },
+      "id": "7eae22bc-db7e-8033-b077-0a61c64c0ba6",
+      "name": "Mark As Invoiced",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1760,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Config').first().json.ownerEmail }}",
+        "subject": "=Draft invoice ready: {{ $('Group Unbilled').item.json.client }} {{ $('Group Unbilled').item.json.total }}",
+        "emailType": "text",
+        "message": "={{ $('Group Unbilled').item.json.description }}\n\nReview and send: https://dashboard.stripe.com/invoices/{{ $json.invoice }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "1a2e39df-ce0b-51d7-1bee-eca131b7ad8b",
+      "name": "Tell Owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1540,
+        200
+      ],
+      "webhookId": "c138edd8-2914-4185-9495-af681bb4aa14"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Config').first().json.ownerEmail }}",
+        "subject": "=Invoice creation failed",
+        "emailType": "text",
+        "message": "=A draft invoice could not be completed. Check the n8n execution and Stripe drafts.\n\n{{ JSON.stringify($json.error) }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "08cc05f1-348b-e427-8e55-ab4ee672f4c1",
+      "name": "Alert Failure",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1320,
+        320
+      ],
+      "webhookId": "5f0b8e5d-9c90-f66a-5132-ec34961abd50"
+    }
+  ],
+  "connections": {
+    "Mondays 8am": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Read Clients",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Clients": {
+      "main": [
+        [
+          {
+            "node": "Read TimeLog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read TimeLog": {
+      "main": [
+        [
+          {
+            "node": "Group Unbilled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Group Unbilled": {
+      "main": [
+        [
+          {
+            "node": "Create Draft Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Draft Invoice": {
+      "main": [
+        [
+          {
+            "node": "Add Line Item",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add Line Item": {
+      "main": [
+        [
+          {
+            "node": "Rows To Mark",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Tell Owner",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rows To Mark": {
+      "main": [
+        [
+          {
+            "node": "Mark As Invoiced",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

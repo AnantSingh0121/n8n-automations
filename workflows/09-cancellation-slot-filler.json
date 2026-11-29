@@ -1,0 +1,611 @@
+{
+  "id": "5bbc772c673ada53",
+  "name": "Cancellation Slot Filler (SMS Waitlist)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Cancellation Slot Filler\nA booking is cancelled -> first person on the waitlist gets an SMS hold for 15 min -> YES books it, NO or silence moves to the next. One holder at a time = no double booking.\n**Cancel webhook** (?token=): JSON {\"slot\":\"Tue 29 Dec 3pm\",\"starts_at\":\"2026-12-29T15:00:00+00:00\",\"service\":\"haircut\"}\n**Twilio number \"A message comes in\":** reply webhook URL (?token=).\nSheets tab **Waitlist**. Text only people who opted in.",
+        "width": 520,
+        "height": 340
+      },
+      "id": "cbb724ad-42a0-d45c-7a06-084ce0879846",
+      "name": "Setup Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "slot-cancelled",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "53d4c009-c432-4760-1c6d-6673bfbdb613",
+      "name": "Booking Cancelled",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -160
+      ],
+      "webhookId": "75882936-0ccb-b37f-810e-f1a9b91cf53d"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6c6459c8-c3ad-1d0d-86e7-bfb3960fe732",
+              "name": "event",
+              "value": "cancel",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "ea786089-6904-f05e-c56c-6f97861dce8e",
+      "name": "Tag Cancel",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "slot-reply",
+        "responseMode": "onReceived",
+        "options": {
+          "responseData": "<Response/>",
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/xml"
+              }
+            ]
+          }
+        }
+      },
+      "id": "e50610d8-195e-4481-07ac-4791cff5b978",
+      "name": "SMS Reply",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        40
+      ],
+      "webhookId": "36773846-3df3-ec33-b7fe-cc392a99f31e"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "bdb5c2be-eca7-1267-ac05-4931a9ffcf86",
+              "name": "event",
+              "value": "reply",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "4af029d6-a20d-3c35-19c2-fec08e9882b5",
+      "name": "Tag Reply",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "8142dcb3-62e9-caaf-6880-b1386ea9252b",
+      "name": "Every 5 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2463c996-8794-8fdc-e186-99150a38798c",
+              "name": "event",
+              "value": "tick",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "bcc4a9f2-11aa-ff9e-9318-1e7c34975a68",
+      "name": "Tag Tick",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "8f111e41-b18d-2b93-9be0-b74418b9ea0b",
+              "name": "sheetId",
+              "value": "PASTE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "612c8ba3-c372-4256-35e1-0cd73b313c97",
+              "name": "token",
+              "value": "CHANGE_ME",
+              "type": "string"
+            },
+            {
+              "id": "a5c4624d-af68-8bc0-9b5d-9587ea334a85",
+              "name": "twilioNumber",
+              "value": "+15550000000",
+              "type": "string"
+            },
+            {
+              "id": "ec24dced-fb58-9ac9-8d89-47e9cf2e9542",
+              "name": "ownerEmail",
+              "value": "you@example.com",
+              "type": "string"
+            },
+            {
+              "id": "2a1770f4-3f99-d9bc-1333-4afab4ccf797",
+              "name": "businessName",
+              "value": "Your Salon",
+              "type": "string"
+            },
+            {
+              "id": "b0aea0b7-98d5-eff8-016d-37f9fb27bf11",
+              "name": "holdMinutes",
+              "value": 15,
+              "type": "number"
+            },
+            {
+              "id": "f26bfa7a-5f69-e1ef-980c-bce5035041d7",
+              "name": "sendFromHour",
+              "value": 8,
+              "type": "number"
+            },
+            {
+              "id": "ae7d05b6-2b90-d059-c475-5c5de1c47804",
+              "name": "sendUntilHour",
+              "value": 20,
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "8c0b1218-20af-89bb-ec9a-d677c37016d9",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Waitlist"
+        },
+        "options": {}
+      },
+      "id": "32668c7a-a31d-a6e5-119b-217e77bc5c15",
+      "name": "Read Waitlist",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        660,
+        40
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Config').first().json;\nconst ev = cfg.event;\nif (ev !== 'tick' && (cfg.token === 'CHANGE_ME' || cfg.query?.token !== cfg.token)) return [];\nconst mem = $getWorkflowStaticData('global');\nif (!mem.open) mem.open = [];\nconst rows = $input.all().map(i => i.json).filter(r => r.phone);\nconst digits = v => String(v ?? '').replace(/\\D/g, '');\nconst changed = new Map();\nconst out = [];\nconst now = Date.now();\nconst touch = r => changed.set(r.phone, { phone: r.phone, status: r.status, slot: r.slot || '', slot_starts_at: r.slot_starts_at || '', offer_expires: r.offer_expires || '', passed_slot: r.passed_slot || '' });\nconst text = (r, message) => out.push({ json: { kind: 'sms', to: '+' + digits(r.phone), message: `${cfg.businessName}: ${message}` } });\nconst release = r => {\n  if (!mem.open.some(s => s.slot === r.slot)) mem.open.push({ slot: r.slot, starts_at: r.slot_starts_at, service: r.service || '' });\n  r.passed_slot = [r.passed_slot, r.slot].filter(Boolean).join('|');\n  r.status = 'waiting'; r.slot = ''; r.slot_starts_at = ''; r.offer_expires = '';\n  touch(r);\n};\nif (ev === 'cancel') {\n  const b = cfg.body || {};\n  if (b.slot && b.starts_at && !mem.open.some(s => s.slot === b.slot) && !rows.some(r => r.slot === b.slot && r.status === 'offered'))\n    mem.open.push({ slot: String(b.slot), starts_at: String(b.starts_at), service: String(b.service || '') });\n}\nif (ev === 'reply') {\n  const b = cfg.body || {};\n  const mine = rows.filter(r => digits(r.phone) === digits(b.From));\n  const r = mine.find(x => x.status === 'offered');\n  const answer = String(b.Body || '').trim().toLowerCase();\n  const yes = /^(yes|y)\\b/.test(answer), no = /^(no|n)\\b/.test(answer);\n  if (r && Date.parse(r.offer_expires) > now) {\n    if (yes) {\n      r.status = 'booked'; r.offer_expires = ''; touch(r);\n      text(r, `You're booked for ${r.slot}. See you then!`);\n      out.push({ json: { kind: 'owner', subject: `Slot filled: ${r.slot}`, message: `${r.name} (${r.phone}) claimed ${r.slot}. Add it to your calendar.` } });\n    } else if (no) { release(r); text(r, 'No problem, you stay on our waitlist.'); }\n  } else if (mine.length && yes) text(mine[0], 'Sorry, that offer has ended. You stay on our waitlist.');\n}\nfor (const r of rows) if (r.status === 'offered' && Date.parse(r.offer_expires) <= now) release(r);\nif (mem.open.some(s => !(Date.parse(s.starts_at) > now))) mem.open = mem.open.filter(s => Date.parse(s.starts_at) > now);\nif ($now.hour >= cfg.sendFromHour && $now.hour < cfg.sendUntilHour) {\n  const waiting = [];\n  for (const s of mem.open) {\n    const r = rows.find(x => x.status === 'waiting' && String(x.sms_consent).toLowerCase() === 'yes'\n      && (!x.service || !s.service || String(x.service).toLowerCase() === s.service.toLowerCase())\n      && !String(x.passed_slot || '').split('|').includes(s.slot));\n    if (!r) { waiting.push(s); continue; }\n    r.status = 'offered'; r.slot = s.slot; r.slot_starts_at = s.starts_at;\n    r.offer_expires = new Date(now + cfg.holdMinutes * 60000).toISOString(); touch(r);\n    text(r, `Hi ${r.name || 'there'}, a spot opened: ${s.slot}. Reply YES within ${cfg.holdMinutes} min to take it, or NO. Reply STOP to opt out.`);\n  }\n  if (waiting.length !== mem.open.length) mem.open = waiting;\n}\nfor (const row of changed.values()) out.push({ json: { kind: 'row', row } });\nreturn out;"
+      },
+      "id": "6e7c01c8-d54c-f9c1-d8a1-1374ad8e9958",
+      "name": "Match Slot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6c6b8b0a-5282-d2dc-4b1d-cf5fb0efaf07",
+              "leftValue": "={{ $json.kind === 'row' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "add13698-2093-421a-7b4f-1f58328f1bd1",
+      "name": "Row Change?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return { json: $json.row };",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "93739448-d771-9f6e-af56-1943bd962c21",
+      "name": "Waitlist Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Waitlist"
+        },
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "phone"
+          ],
+          "schema": []
+        }
+      },
+      "id": "9fcb8062-2da8-11a7-5c41-3b9f224b53b5",
+      "name": "Update Waitlist",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1540,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "248f7901-290d-b31d-bc4b-7774f34b0847",
+              "leftValue": "={{ $json.kind === 'sms' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "b5b661c1-6abe-4605-c726-ad7238d9cba3",
+      "name": "Text To Send?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "sms",
+        "operation": "send",
+        "from": "={{ $('Config').first().json.twilioNumber }}",
+        "to": "={{ $json.to }}",
+        "message": "={{ $json.message }}",
+        "options": {}
+      },
+      "id": "ee4613c4-19a9-0aa4-7775-aebac925fb05",
+      "name": "Send SMS",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        40
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "209bc1b9-d7cc-423e-d5f4-29f7b93a0d8a",
+              "leftValue": "={{ $json.kind === 'owner' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "d3277ac4-2fa8-fdc0-daca-741fc261098e",
+      "name": "Owner Notice?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Config').first().json.ownerEmail }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.message }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "8b48c585-563c-52ad-f421-96f90b79f34d",
+      "name": "Tell Owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1320,
+        240
+      ],
+      "webhookId": "2f835c50-231b-9b93-da3f-808de73fbabb"
+    }
+  ],
+  "connections": {
+    "Booking Cancelled": {
+      "main": [
+        [
+          {
+            "node": "Tag Cancel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tag Cancel": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SMS Reply": {
+      "main": [
+        [
+          {
+            "node": "Tag Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tag Reply": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every 5 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Tag Tick",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tag Tick": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Read Waitlist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Waitlist": {
+      "main": [
+        [
+          {
+            "node": "Match Slot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match Slot": {
+      "main": [
+        [
+          {
+            "node": "Row Change?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Text To Send?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Owner Notice?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Row Change?": {
+      "main": [
+        [
+          {
+            "node": "Waitlist Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Waitlist Row": {
+      "main": [
+        [
+          {
+            "node": "Update Waitlist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Text To Send?": {
+      "main": [
+        [
+          {
+            "node": "Send SMS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Owner Notice?": {
+      "main": [
+        [
+          {
+            "node": "Tell Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

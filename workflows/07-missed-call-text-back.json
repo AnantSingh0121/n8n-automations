@@ -1,0 +1,282 @@
+{
+  "id": "2b4bb9a8900a296a",
+  "name": "Missed-Call Text-Back (Twilio)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Missed-Call Text-Back\nMissed caller gets an SMS with your booking link within seconds; you get an email.\n**Twilio:** forward calls with a TwiML Bin:\n<Dial timeout=\"20\" action=\"WEBHOOK_URL?token=YOUR_TOKEN\">+1YOURPHONE</Dial>\nUS texting needs A2P 10DLC registration. Twilio handles STOP replies.",
+        "width": 520,
+        "height": 340
+      },
+      "id": "ee05dd29-abd7-e686-f5fb-17f5da7c7e9f",
+      "name": "Setup Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "missed-call",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "eacf54d2-ce29-99e9-c118-ef08e95cfc23",
+      "name": "Call Status Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "5fafbb22-be5b-1e71-1eb9-f07936249664"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ ['no-answer','busy','failed'].includes($json.body.DialCallStatus) ? '<Response><Say>Sorry we missed your call. Goodbye.</Say></Response>' : '<Response/>' }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/xml"
+              }
+            ]
+          }
+        }
+      },
+      "id": "dad7e86f-7077-667d-04c7-0638b29139b6",
+      "name": "Answer Twilio",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d0824141-6164-46a0-812c-1c37bcccfb0b",
+              "name": "token",
+              "value": "CHANGE_ME",
+              "type": "string"
+            },
+            {
+              "id": "0b6723b8-283f-2b8a-f9b8-d21244551fcf",
+              "name": "twilioNumber",
+              "value": "+15550000000",
+              "type": "string"
+            },
+            {
+              "id": "1850fe49-389d-0b16-1d70-0eb6ccec465d",
+              "name": "ownerEmail",
+              "value": "you@example.com",
+              "type": "string"
+            },
+            {
+              "id": "ee7be87f-1f98-50c1-54d6-aecd769b0e37",
+              "name": "businessName",
+              "value": "Your Business",
+              "type": "string"
+            },
+            {
+              "id": "9b39c0ec-c8f4-ca51-a870-fefc823973d7",
+              "name": "bookingUrl",
+              "value": "https://your-booking-link",
+              "type": "string"
+            },
+            {
+              "id": "038a3be4-e830-9140-8fb6-e56b535efdd0",
+              "name": "cooldownHours",
+              "value": 24,
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "d587ad78-eb3e-8b7a-561f-4234e09fd37e",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Config').first().json;\nconst call = $('Call Status Webhook').first().json;\nconst b = call.body || {};\nif (cfg.token === 'CHANGE_ME' || call.query?.token !== cfg.token) return [];\nif (!['no-answer', 'busy', 'failed'].includes(b.DialCallStatus)) return [];\nconst from = String(b.From || '');\nif (!/^\\+[1-9]\\d{7,14}$/.test(from)) return [];\nconst mem = $getWorkflowStaticData('global');\nmem.sent = mem.sent || {};\nfor (const [k, t] of Object.entries(mem.sent)) if (Date.now() - t > cfg.cooldownHours * 3600000) delete mem.sent[k];\nif (mem.sent[from]) return [];\nreturn [{ json: { from, message: `Sorry we missed your call! This is ${cfg.businessName}. Book a time here: ${cfg.bookingUrl} or reply with what you need. Reply STOP to opt out.` } }];"
+      },
+      "id": "82b9f6b3-b5f6-4ea1-be0d-c2604ad8da5d",
+      "name": "Should We Text?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "sms",
+        "operation": "send",
+        "from": "={{ $('Config').first().json.twilioNumber }}",
+        "to": "={{ $json.from }}",
+        "message": "={{ $json.message }}",
+        "options": {}
+      },
+      "id": "785e109c-24c0-e4b1-01c2-39e5e577053a",
+      "name": "Text Caller",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [
+        880,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $('Should We Text?').item.json;\nconst mem = $getWorkflowStaticData('global');\nmem.sent[r.from] = Date.now();\nreturn { json: r };",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "5e325af4-95cd-a61e-edb9-9e83c0abc54d",
+      "name": "Remember Sent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Config').first().json.ownerEmail }}",
+        "subject": "=Missed call from {{ $json.from }} (texted back)",
+        "emailType": "text",
+        "message": "=We texted {{ $json.from }} for you. Call back when free.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "d7f54d0c-bb9d-788d-ba5b-ec02d491e331",
+      "name": "Tell Owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1320,
+        0
+      ],
+      "webhookId": "4367d590-80a0-7291-2951-7662f2eadcaf"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Config').first().json.ownerEmail }}",
+        "subject": "=CALL BACK {{ $('Should We Text?').item.json.from }} (text failed)",
+        "emailType": "text",
+        "message": "=The automatic text could not be delivered. Please call them.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "aa03c410-53d4-9e87-b716-4efd107f21e6",
+      "name": "Tell Owner Text Failed",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1320,
+        240
+      ],
+      "webhookId": "c70c13b4-248b-c595-36b3-94a4e4155705"
+    }
+  ],
+  "connections": {
+    "Call Status Webhook": {
+      "main": [
+        [
+          {
+            "node": "Answer Twilio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Answer Twilio": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Should We Text?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should We Text?": {
+      "main": [
+        [
+          {
+            "node": "Text Caller",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Text Caller": {
+      "main": [
+        [
+          {
+            "node": "Remember Sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tell Owner Text Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remember Sent": {
+      "main": [
+        [
+          {
+            "node": "Tell Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
